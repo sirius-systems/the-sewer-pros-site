@@ -44,7 +44,7 @@ import type { ServiceId } from '@/types'
 
 const FORM_TYPE = 'general_service' as const
 const RETRY_NOTICE = 'That was quick, please press Send again.'
-const CHECK_PENDING_NOTICE = 'One moment, please press Send again.'
+const CHECK_PENDING_NOTICE = 'Please complete the security check above, then press Send again.'
 
 /** Labels are shorthand; values are canonical registry ids. */
 const SERVICE_PILLS: readonly { value: ServiceId; label: string }[] = [
@@ -124,7 +124,7 @@ export function SurveyLeadForm({
   // When the visitor first touched the form (not page load); the server asks for a retry on a submit
   // that comes faster than a person can type.
   const openedAt = useRef(0)
-  const { container: turnstileRef, start: startTurnstile, read: readTurnstile, reset: resetTurnstile } = useTurnstile()
+  const { container: turnstileRef, start: startTurnstile, getToken: getTurnstileToken, reset: resetTurnstile } = useTurnstile()
   function markInteraction() {
     stampFirstInteraction(openedAt)
     startTurnstile()
@@ -218,12 +218,13 @@ export function SurveyLeadForm({
 
     markInteraction()
     // The Cloudflare check runs in the background after the first interaction. No token yet: ask for another press.
-    const check = readTurnstile()
+    setPending(true)
+    const check = await getTurnstileToken()
     if (check.token === '') {
-      setNotice(check.failed ? sendFailedNotice() : CHECK_PENDING_NOTICE)
+      setPending(false)
+      setNotice(check.pending ? CHECK_PENDING_NOTICE : sendFailedNotice())
       return
     }
-    setPending(true)
     const result = await submitLead({
       marketId,
       issue: unsure || service === '' ? 'not-sure' : service,

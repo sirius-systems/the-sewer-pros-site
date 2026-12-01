@@ -27,7 +27,11 @@ interface TurnstileApi {
       appearance?: 'always' | 'execute' | 'interaction-only'
       callback: (token: string) => void
       'expired-callback': () => void
-      'error-callback': () => void
+      'error-callback': (code?: string | number) => void
+      'timeout-callback': () => void
+      'unsupported-callback': () => void
+      'before-interactive-callback': () => void
+      'after-interactive-callback': () => void
     },
   ) => string
   reset: (widgetId?: string) => void
@@ -58,13 +62,27 @@ function loadScript(): Promise<void> {
   return scriptPromise
 }
 
+/** How long to wait for a token per attempt, and the pause between polls. */
+const TOKEN_WAIT_MS = 10_000
+const POLL_MS = 100
+
+export interface TurnstileResult {
+  /** The single-use token, or '' when none was obtained. */
+  token: string
+  /** True when the visitor must tick the visible challenge: ask them to press Send again, not a failure. */
+  pending: boolean
+}
+
 export interface TurnstileCheck {
   /** Attach to an empty div inside the form. */
   container: React.RefObject<HTMLDivElement | null>
   /** Loads the script and renders the widget once; safe to call on every interaction. */
   start: () => void
-  /** The current token ('' while none), and whether loading or the challenge failed. */
-  read: () => { token: string; failed: boolean }
+  /**
+   * Resolves with a token, waiting up to about 10 seconds and retrying the widget once.
+   * Logs one non-sensitive console line naming the failure stage when it gives up.
+   */
+  getToken: () => Promise<TurnstileResult>
   /** Tokens are single use: call after a send that reached the server. */
   reset: () => void
 }
@@ -74,15 +92,25 @@ export function useTurnstile(): TurnstileCheck {
   const widgetId = useRef<string | undefined>(undefined)
   const started = useRef(false)
   const token = useRef('')
-  const failed = useRef(false)
+  /** Set by a failure callback; holds the stage name only (never a token, key or form value). */
+  const failure = useRef('')
+  /** True while a visible challenge is waiting for the visitor. */
+  const interactive = useRef(false)
+  const logged = useRef(false)
+
+  const logOnce = (stage: string) => {
+    if (logged.current) return
+    logged.current = true
+    console.warn(`turnstile: ${stage}`)
+  }
 
   const start = useCallback(() => {
     if (started.current) return
     started.current = true
     if (TURNSTILE_SITE_KEY === '') {
-      // Not configured: never load the script or draw a widget. read() reports failed, so a
+      // Not configured: never load the script or draw a widget. getToken() reports it, so a
       // submit shows the call-us notice and nothing is sent.
-      failed.current = true
+      failure.current = 'no-site-key'
       return
     }
     loadScript()
@@ -93,28 +121,69 @@ export function useTurnstile(): TurnstileCheck {
           appearance: 'interaction-only',
           callback: (t) => {
             token.current = t
-            failed.current = false
+            failure.current = ''
+            interactive.current = false
           },
           'expired-callback': () => {
             token.current = ''
           },
-          'error-callback': () => {
+          'error-callback': (code) => {
             token.current = ''
-            failed.current = true
+            failure.current = `error-callback code ${String(code ?? 'unknown')}`
+          },
+          'timeout-callback': () => {
+            token.current = ''
+            failure.current = 'timeout-callback'
+          },
+          'unsupported-callback': () => {
+            failure.current = 'unsupported-callback'
+          },
+          'before-interactive-callback': () => {
+            interactive.current = true
+          },
+          'after-interactive-callback': () => {
+            interactive.current = false
           },
         })
       })
       .catch(() => {
-        failed.current = true
+        failure.current = widgetId.current === undefined && !window.turnstile ? 'script-load' : 'render'
       })
   }, [])
-
-  const read = useCallback(() => ({ token: token.current, failed: failed.current }), [])
 
   const reset = useCallback(() => {
     token.current = ''
     if (widgetId.current !== undefined) window.turnstile?.reset(widgetId.current)
   }, [])
+
+  /** Waits for a token, a failure, a visible challenge, or the deadline. */
+  const waitOnce = useCallback(async (): Promise<'token' | 'pending' | string> => {
+    const deadline = Date.now() + TOKEN_WAIT_MS
+    while (Date.now() < deadline) {
+      if (token.current !== '') return 'token'
+      if (failure.current !== '') return failure.current
+      if (interactive.current) return 'pending'
+      await new Promise((r) => setTimeout(r, POLL_MS))
+    }
+    return token.current !== '' ? 'token' : 'wait-timeout'
+  }, [])
+
+  const getToken = useCallback(async (): Promise<TurnstileResult> => {
+    start()
+    let outcome = await waitOnce()
+    if (outcome !== 'token' && outcome !== 'pending' && outcome !== 'no-site-key' && outcome !== 'script-load') {
+      // One automatic retry: reset the widget and wait again.
+      failure.current = ''
+      if (widgetId.current !== undefined) window.turnstile?.reset(widgetId.current)
+      const first = outcome
+      outcome = await waitOnce()
+      if (outcome !== 'token' && outcome !== 'pending') outcome = `${first}, retry ${outcome}`
+    }
+    if (outcome === 'token') return { token: token.current, pending: false }
+    if (outcome === 'pending') return { token: '', pending: true }
+    logOnce(outcome)
+    return { token: '', pending: false }
+  }, [start, waitOnce])
 
   useEffect(
     () => () => {
@@ -123,5 +192,5 @@ export function useTurnstile(): TurnstileCheck {
     [],
   )
 
-  return { container, start, read, reset }
+  return { container, start, getToken, reset }
 }

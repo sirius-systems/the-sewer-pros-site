@@ -30,7 +30,7 @@ import type { MarketId } from '@/types'
 const FORM_TYPE = 'careers' as const
 const MARKET_STORAGE_KEY = 'sp-contact-market'
 const RETRY_NOTICE = 'That was quick, please press Send again.'
-const CHECK_PENDING_NOTICE = 'One moment, please press Send again.'
+const CHECK_PENDING_NOTICE = 'Please complete the security check above, then press Send again.'
 
 const MARKET_OPTIONS: readonly SelectOption[] = marketList.map((m) => ({ value: m.id, label: m.name }))
 const CONTACT_METHOD_OPTIONS: readonly SelectOption[] = [
@@ -91,7 +91,7 @@ export function CareersForm({ idPrefix = 'careers' }: { idPrefix?: string }) {
   const [notice, setNotice] = useState<string | undefined>(undefined)
   const [partial, setPartial] = useState(false)
   const openedAt = useRef(0)
-  const { container: turnstileRef, start: startTurnstile, read: readTurnstile, reset: resetTurnstile } = useTurnstile()
+  const { container: turnstileRef, start: startTurnstile, getToken: getTurnstileToken, reset: resetTurnstile } = useTurnstile()
   const id = (name: string) => `${idPrefix}-${name}`
 
   function markInteraction() {
@@ -172,9 +172,11 @@ export function CareersForm({ idPrefix = 'careers' }: { idPrefix?: string }) {
     }
 
     markInteraction()
-    const check = readTurnstile()
+    setPending(true)
+    const check = await getTurnstileToken()
     if (check.token === '') {
-      setNotice(check.failed ? failedNotice() : CHECK_PENDING_NOTICE)
+      setPending(false)
+      setNotice(check.pending ? CHECK_PENDING_NOTICE : failedNotice())
       return
     }
 
