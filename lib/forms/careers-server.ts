@@ -38,6 +38,8 @@ import {
   type LeadEnv,
   type RateLimiter,
 } from './lead-server'
+import { consentFieldValues } from './form-rules'
+import { SMS_CONSENT_APPLICANT_VERSION_IDS } from './sms-consent'
 import { CAREERS_AVAILABILITY_DAYS, CAREERS_AVAILABILITY_TIMES, CAREERS_EMPLOYMENT_TYPES } from './careers-options'
 
 /* ---------------------------------------------------------------------------
@@ -85,6 +87,9 @@ const TEXT_LIMITS: Record<string, number> = {
   spRef: 200,
   turnstileToken: 2100,
   formOpenedAt: 20,
+  smsNonMarketingConsent: 5,
+  smsMarketingConsent: 5,
+  smsConsentVersion: 40,
 }
 const ALLOWED_FIELDS = new Set<string>([...Object.keys(TEXT_LIMITS), ...Object.keys(MULTI_FIELDS), 'resume'])
 
@@ -179,6 +184,9 @@ export interface Application {
   skills: string
   message: string
   sourcePage: string
+  smsNonMarketingConsent: boolean
+  smsMarketingConsent: boolean
+  smsConsentVersion: string
   turnstileToken: string
   /** The resume file, when one was sent. Checked later, after Turnstile. */
   resume: File | undefined
@@ -239,6 +247,10 @@ export function validateApplication(form: FormData, nowMs: number): Validated {
   const sourcePage = clean(str.sourcePath)
   if (!sourcePage.startsWith('/')) return { kind: 'invalid' }
 
+  const consentVersion = str.smsConsentVersion === '' ? SMS_CONSENT_APPLICANT_VERSION_IDS[0]! : str.smsConsentVersion
+  if (!SMS_CONSENT_APPLICANT_VERSION_IDS.includes(consentVersion)) return { kind: 'invalid' }
+  const consentFlag = (v: string) => v === 'true' || v === 'on'
+
   const space = fullName.indexOf(' ')
   const firstName = space === -1 ? fullName : fullName.slice(0, space)
   const lastName = space === -1 ? '' : fullName.slice(space + 1).trim()
@@ -262,6 +274,9 @@ export function validateApplication(form: FormData, nowMs: number): Validated {
       skills: clean(str.skills),
       message: clean(str.message),
       sourcePage,
+      smsNonMarketingConsent: consentFlag(str.smsNonMarketingConsent),
+      smsMarketingConsent: consentFlag(str.smsMarketingConsent),
+      smsConsentVersion: consentVersion,
       turnstileToken: str.turnstileToken,
       resume: hasResume ? resume : undefined,
     },
@@ -286,6 +301,9 @@ function noteBody(application: Application, receivedAtIso: string, resume: 'atta
     ...(application.availabilityTimes.length > 0 ? [`Available times: ${application.availabilityTimes.join(', ')}`] : []),
     ...(application.skills !== '' ? [`Skills or certifications: ${application.skills}`] : []),
     ...(application.message !== '' ? [`Message: ${application.message}`] : []),
+    `SMS non-marketing consent: ${application.smsNonMarketingConsent ? 'yes' : 'no'}`,
+    `SMS marketing consent: ${application.smsMarketingConsent ? 'yes' : 'no'}`,
+    ...(application.smsNonMarketingConsent || application.smsMarketingConsent ? [`SMS consent version: ${application.smsConsentVersion}`] : []),
     `Resume: ${resume === 'attached' ? 'attached to this contact' : resume === 'none' ? 'not sent' : 'sent but could not be attached'}`,
     `Source page: ${application.sourcePage}`,
     `Received (UTC): ${receivedAtIso}`,
@@ -430,6 +448,12 @@ export async function handleCareers(request: Request, env: CareersEnv, deps: Car
     ...(application.availabilityDays.length > 0 ? [{ key: 'availability_days', fieldValue: application.availabilityDays }] : []),
     ...(application.availabilityTimes.length > 0 ? [{ key: 'availability_times', fieldValue: application.availabilityTimes }] : []),
     ...(application.skills !== '' ? [{ key: 'skills', fieldValue: application.skills }] : []),
+    // Consent: exact value `yes` for a checked box only (shared helper); never `no` or empty.
+    ...Object.entries(
+      consentFieldValues(application.smsNonMarketingConsent, application.smsMarketingConsent, application.smsConsentVersion, receivedAtIso),
+    )
+      .filter(([, v]) => v !== '')
+      .map(([key, fieldValue]) => ({ key, fieldValue })),
   ]
 
   let upsert = await call('/contacts/upsert', { ...contact, customFields })

@@ -14,6 +14,8 @@ import {
 } from '@/components/ui'
 import { marketList, marketOperatingDetail } from '@/data/markets/markets'
 import { stampFirstInteraction, submitLead } from '@/lib/forms/submit-lead'
+import { readAttribution } from '@/lib/forms/attribution'
+import { APPOINTMENT_WINDOWS, PHONE_ERROR, isValidPhone } from '@/lib/forms/form-rules'
 import { useTurnstile } from '@/lib/forms/turnstile'
 import { SMS_CONSENT_VERSION } from '@/lib/forms/sms-consent'
 import { SmsConsent } from './SmsConsent'
@@ -224,12 +226,8 @@ const CONTACT_METHOD_OPTIONS: readonly SelectOption[] = [
   { value: 'email', label: 'Email' },
 ]
 
-const WINDOW_OPTIONS: readonly SelectOption[] = [
-  { value: 'earliest', label: 'Earliest available' },
-  { value: 'weekday-morning', label: 'Weekday morning' },
-  { value: 'weekday-afternoon', label: 'Weekday afternoon' },
-  { value: 'flexible', label: 'Flexible' },
-]
+// Labels live in lib/forms/form-rules.ts so the function stores exactly what the visitor saw.
+const WINDOW_OPTIONS: readonly SelectOption[] = APPOINTMENT_WINDOWS
 
 type FieldName =
   | 'market'
@@ -380,9 +378,9 @@ export function ContactForm({
     const next: Errors = {}
     if (market === '') next.market = 'Choose your location.'
     if (issue === '') next.issue = 'Choose what you need help with.'
-    if (value('firstName') === '') next.firstName = 'Enter your first name.'
-    if (value('phone').replace(/\D/g, '').length < 10) {
-      next.phone = 'Enter a phone number with area code.'
+    if (value('firstName') === '') next.firstName = 'Enter your full name.'
+    if (!isValidPhone(value('phone'))) {
+      next.phone = PHONE_ERROR
     }
     if (!/^\d{5}(-\d{4})?$/.test(value('zip'))) next.zip = 'Enter a 5-digit ZIP code.'
     if (value('email') !== '' && !/^\S+@\S+\.\S+$/.test(value('email'))) {
@@ -429,6 +427,7 @@ export function ContactForm({
       spRef: value('sp_ref'),
       turnstileToken: check.token,
       formOpenedAt: openedAt.current,
+      ...readAttribution(),
     })
     if (!result.ok && result.reason !== 'retry') resetTurnstile()
     if (result.ok) resetTurnstile()
@@ -608,12 +607,12 @@ export function ContactForm({
           </Field>
         )}
 
-        <Field htmlFor={id('firstName')} label="First name" required>
+        <Field htmlFor={id('firstName')} label="Full name" required>
           <TextInput
             id={id('firstName')}
             name="firstName"
             type="text"
-            autoComplete="given-name"
+            autoComplete="name"
             required
             aria-required
             aria-invalid={errors.firstName !== undefined}

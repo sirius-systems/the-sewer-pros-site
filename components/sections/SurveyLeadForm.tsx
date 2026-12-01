@@ -6,6 +6,8 @@ import { Button, Field, RadioGroup, TextInput, Textarea } from '@/components/ui'
 import { marketOperatingDetail } from '@/data/markets/markets'
 import { SURVEY_LOCATION_GROUPS, findSurveyLocation } from '@/lib/forms/survey-locations'
 import { stampFirstInteraction, submitLead } from '@/lib/forms/submit-lead'
+import { readAttribution } from '@/lib/forms/attribution'
+import { PHONE_ERROR, isValidPhone } from '@/lib/forms/form-rules'
 import { useTurnstile } from '@/lib/forms/turnstile'
 import { SMS_CONSENT_VERSION } from '@/lib/forms/sms-consent'
 import { SmsConsent } from './SmsConsent'
@@ -199,8 +201,8 @@ export function SurveyLeadForm({
 
     const next: typeof errors = {}
     if (value('name') === '') next.name = 'Enter your full name.'
-    if (value('phone').replace(/\D/g, '').length < 10) {
-      next.phone = 'Enter a phone number with area code.'
+    if (!isValidPhone(value('phone'))) {
+      next.phone = PHONE_ERROR
     }
     if (value('email') !== '' && !/^\S+@\S+\.\S+$/.test(value('email'))) {
       next.email = 'Enter a valid email address or leave it blank.'
@@ -248,6 +250,7 @@ export function SurveyLeadForm({
       spRef: value('sp_ref'),
       turnstileToken: check.token,
       formOpenedAt: openedAt.current,
+      ...readAttribution(),
     })
     if (!result.ok && result.reason !== 'retry') resetTurnstile()
     if (result.ok) resetTurnstile()

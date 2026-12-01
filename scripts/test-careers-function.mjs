@@ -25,9 +25,10 @@ const copy = (name, fix) => {
   fs.writeFileSync(path.join(tmp, 'lib/forms', name.replace('.ts', '.mts')), src)
 }
 copy('sms-consent.ts', (s) => s)
-copy('lead-server.ts', (s) => s.replace("from './sms-consent'", "from './sms-consent.mts'"))
+copy('form-rules.ts', (s) => s)
+copy('lead-server.ts', (s) => s.replace("from './sms-consent'", "from './sms-consent.mts'").replace("from './form-rules'", "from './form-rules.mts'"))
 copy('careers-options.ts', (s) => s)
-copy('careers-server.ts', (s) => s.replace("from './lead-server'", "from './lead-server.mts'").replace("from './careers-options'", "from './careers-options.mts'"))
+copy('careers-server.ts', (s) => s.replace("from './lead-server'", "from './lead-server.mts'").replace("from './careers-options'", "from './careers-options.mts'").replace("from './form-rules'", "from './form-rules.mts'").replace("from './sms-consent'", "from './sms-consent.mts'"))
 const { handleCareers, createRateLimiter, CAREERS_TAGS, checkResume } = {
   ...(await import(pathToFileURL(path.join(tmp, 'lib/forms/careers-server.mts')).href)),
   ...(await import(pathToFileURL(path.join(tmp, 'lib/forms/lead-server.mts')).href)),
@@ -368,6 +369,31 @@ r = await (async () => {
   return { status: res.status }
 })()
 check('GET is refused', r.status !== 200)
+
+/* ---- SMS consent on the careers form ---- */
+const APPLICANT = 'sms-consent-v2-applicant'
+const upsertBody = () => calls.find((c) => c.kind === 'ghl' && c.path === '/contacts/upsert').body
+const cfv = (k) => upsertBody().customFields.find((c) => c.key === k)?.fieldValue
+const consentKeys = ['sms_nonmarketing_consent', 'sms_marketing_consent', 'sms_consent_version', 'sms_consent_timestamp']
+reset()
+await send({ f: fields({ smsNonMarketingConsent: 'false', smsMarketingConsent: 'false', smsConsentVersion: APPLICANT }) })
+check('careers: both boxes unchecked writes no consent field, version or timestamp', consentKeys.every((k) => cfv(k) === undefined) && !JSON.stringify(upsertBody()).includes('"no"'))
+reset()
+await send({ f: fields({ smsNonMarketingConsent: 'true', smsMarketingConsent: 'false', smsConsentVersion: APPLICANT }) })
+check('careers: only non-marketing checked: "yes", marketing not sent, version and ISO timestamp written', cfv('sms_nonmarketing_consent') === 'yes' && cfv('sms_marketing_consent') === undefined && cfv('sms_consent_version') === APPLICANT && /^\d{4}-\d\d-\d\dT.*Z$/.test(cfv('sms_consent_timestamp') ?? ''))
+reset()
+await send({ f: fields({ smsNonMarketingConsent: 'true', smsMarketingConsent: 'true', smsConsentVersion: APPLICANT }) })
+check('careers: both checked: both are exactly "yes"', cfv('sms_nonmarketing_consent') === 'yes' && cfv('sms_marketing_consent') === 'yes')
+reset()
+await send({ f: fields({ smsConsentVersion: APPLICANT }) })
+check('careers: a later submission without the boxes sends nothing that could overwrite a stored yes', consentKeys.every((k) => cfv(k) === undefined))
+reset()
+r = await send({ f: fields({ smsNonMarketingConsent: 'true', smsConsentVersion: 'sms-consent-v9' }) })
+check('careers: an unknown consent version is rejected (400)', r.status === 400)
+reset()
+await send({ f: fields({ smsNonMarketingConsent: 'true', smsConsentVersion: APPLICANT }) })
+check('careers: tags never include form-contact, website-lead or any market-* tag', !JSON.stringify(calls.filter((c) => c.kind === 'ghl' && c.path.endsWith('/tags'))).match(/form-contact|website-lead|market-/))
+check('careers: source_page is written', cfv('source_page') === '/careers/')
 
 console.log(`\n${pass} passed, ${fail} failed.`)
 fs.rmSync(tmp, { recursive: true, force: true })

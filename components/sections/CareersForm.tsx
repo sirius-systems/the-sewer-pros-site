@@ -8,6 +8,9 @@ import { marketList, marketOperatingDetail } from '@/data/markets/markets'
 import { stampFirstInteraction } from '@/lib/forms/submit-lead'
 import { RESUME_ACCEPT, RESUME_HELP, resumeProblem, submitCareers } from '@/lib/forms/submit-careers'
 import { useTurnstile } from '@/lib/forms/turnstile'
+import { PHONE_ERROR, isValidPhone } from '@/lib/forms/form-rules'
+import { SMS_CONSENT_APPLICANT } from '@/lib/forms/sms-consent'
+import { SmsConsent } from './SmsConsent'
 import type { MarketId } from '@/types'
 
 /**
@@ -153,7 +156,7 @@ export function CareersForm({ idPrefix = 'careers' }: { idPrefix?: string }) {
     const next: Errors = {}
     if (market === '') next.market = 'Choose the area you are applying for.'
     if (value('fullName') === '') next.fullName = 'Enter your full name.'
-    if (value('phone').replace(/\D/g, '').length < 10) next.phone = 'Enter a phone number with area code.'
+    if (!isValidPhone(value('phone'))) next.phone = PHONE_ERROR
     if (!/^\S+@\S+\.\S+$/.test(value('email'))) next.email = 'Enter a valid email address.'
     if (value('contactMethod') === '') next.contactMethod = 'Choose how we should reach you.'
     const file = data.get('resume')
@@ -190,6 +193,10 @@ export function CareersForm({ idPrefix = 'careers' }: { idPrefix?: string }) {
     }
     if (chosen !== undefined) body.append('resume', chosen)
     body.append('sourcePath', window.location.pathname)
+    // Consent: both optional and unchecked by default. The server writes a field only for a checked box.
+    body.append('smsNonMarketingConsent', String(data.get('smsNonMarketingConsent') === 'on'))
+    body.append('smsMarketingConsent', String(data.get('smsMarketingConsent') === 'on'))
+    body.append('smsConsentVersion', SMS_CONSENT_APPLICANT.version)
     body.append('spRef', value('sp_ref'))
     body.append('turnstileToken', check.token)
     body.append('formOpenedAt', String(openedAt.current))
@@ -319,6 +326,9 @@ export function CareersForm({ idPrefix = 'careers' }: { idPrefix?: string }) {
         />
         <FieldError id={id('contactMethod-error')} message={errors.contactMethod} />
       </div>
+
+      {/* Same shared consent block as the lead forms, applicant wording. Directly under the phone and contact fields. */}
+      <SmsConsent idPrefix={id('sms')} audience="applicant" className="sm:col-span-2" />
 
       <div className="sm:col-span-2">
         <CheckboxGroup name="employmentType" idPrefix={id('employmentType')} legend="Type of employment desired" options={CAREERS_EMPLOYMENT_TYPES} />

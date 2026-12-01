@@ -30,6 +30,9 @@
  * fields instead.
  */
 import { SMS_CONSENT_ACCEPTED_VERSIONS, SMS_CONSENT_VERSION } from './sms-consent'
+import { appointmentWindowLabel, consentFieldValues, formatServiceLocation, normalizePhone, splitName } from './form-rules'
+
+export { normalizePhone }
 
 /* ---------------------------------------------------------------------------
    Configuration
@@ -79,10 +82,16 @@ export const GHL_CUSTOM_FIELD_KEYS = [
   'service_requested',
   'inquiry_message',
   'service_location',
+  'preferred_appointment_window',
+  // Attribution (only written when captured; the GHL fields must exist).
+  'utm_source',
+  'utm_medium',
+  'utm_campaign',
+  'referrer',
 ] as const
 
 /** Keys that are always written, even when empty, so a repeat inquiry never leaves the last one's value in the email. */
-const ALWAYS_WRITTEN_KEYS: readonly string[] = ['service_requested', 'inquiry_message', 'service_location']
+const ALWAYS_WRITTEN_KEYS: readonly string[] = ['service_requested', 'inquiry_message', 'service_location', 'preferred_appointment_window']
 
 /**
  * Display labels for the `issue` value each form sends (ContactForm `ISSUES`, SurveyLeadForm
@@ -146,6 +155,10 @@ const STRING_LIMITS: Record<string, number> = {
   locationId: 60,
   serviceLocation: 100,
   propertyType: 40,
+  utmSource: 100,
+  utmMedium: 100,
+  utmCampaign: 100,
+  referrer: 200,
   smsConsentVersion: 40,
   formType: 40,
   spRef: 200,
@@ -175,8 +188,16 @@ export interface Lead {
   serviceRequested: string
   /** The visitor's message (empty when none). Written to the inquiry_message field. */
   inquiryMessage: string
-  /** City label from the survey form, or the property ZIP from the contact form (empty when none). */
+  /** Readable location: `ZIP 63101`, a city, or `City, ZIP 63101` (empty when none). */
   serviceLocationValue: string
+  /** Property ZIP when a valid one was entered, for the standard postalCode property. */
+  postalCode: string
+  /** Readable appointment window label (empty when none or unknown). */
+  appointmentWindowLabel: string
+  utmSource: string
+  utmMedium: string
+  utmCampaign: string
+  referrer: string
 }
 
 /** Plain text only: control characters and angle brackets removed, spaces collapsed. */
@@ -186,15 +207,6 @@ export function clean(value: string): string {
     .replace(/[<>]/g, ' ')
     .replace(/[ \t]+/g, ' ')
     .trim()
-}
-
-/** E.164 for US numbers; other numbers must already start with + and have 8 to 15 digits. */
-export function normalizePhone(raw: string): string | undefined {
-  const digits = raw.replace(/\D/g, '')
-  if (raw.trim().startsWith('+')) return digits.length >= 8 && digits.length <= 15 ? `+${digits}` : undefined
-  if (digits.length === 10) return `+1${digits}`
-  if (digits.length === 11 && digits.startsWith('1')) return `+${digits}`
-  return undefined
 }
 
 function marketFromPath(path: string): string | undefined {
@@ -236,8 +248,13 @@ export function validateLead(input: unknown, nowMs: number): Validated {
   if (elapsed < MIN_SECONDS_TO_SUBMIT) return { kind: 'retry' }
   if (elapsed > MAX_AGE_HOURS * 3600) return { kind: 'invalid' }
 
-  const firstName = clean(str.firstName)
-  const lastName = clean(str.lastName)
+  // One name field may hold "Jane Smith": split on the first space so greetings use the first name.
+  // A separate last name, when a form sends one, is kept as given.
+  const typedFirst = clean(str.firstName)
+  const typedLast = clean(str.lastName)
+  const split = typedLast === '' ? splitName(typedFirst) : { firstName: typedFirst, lastName: typedLast }
+  const firstName = split.firstName
+  const lastName = split.lastName
   const phone = normalizePhone(str.phone)
   const email = clean(str.email)
   const method = CONTACT_METHODS[str.contactMethod]
@@ -262,7 +279,7 @@ export function validateLead(input: unknown, nowMs: number): Validated {
       ['Service location', clean(str.serviceLocation)],
       ['Property type', clean(str.propertyType)],
       ['ZIP code', str.zip],
-      ['Preferred appointment window', clean(str.appointmentWindow)],
+      ['Preferred appointment window', appointmentWindowLabel(str.appointmentWindow) || clean(str.appointmentWindow)],
     ] as const
   )
     .filter(([, v]) => v !== '')
@@ -288,7 +305,13 @@ export function validateLead(input: unknown, nowMs: number): Validated {
       details,
       serviceRequested: ISSUE_LABELS[str.issue] ?? clean(str.issue),
       inquiryMessage: clean(str.message),
-      serviceLocationValue: [clean(str.serviceLocation), str.zip].filter((v) => v !== '').join(' '),
+      serviceLocationValue: formatServiceLocation(clean(str.serviceLocation), str.zip),
+      postalCode: str.zip,
+      appointmentWindowLabel: appointmentWindowLabel(str.appointmentWindow),
+      utmSource: clean(str.utmSource),
+      utmMedium: clean(str.utmMedium),
+      utmCampaign: clean(str.utmCampaign),
+      referrer: clean(str.referrer),
     },
   }
 }
@@ -298,22 +321,20 @@ export function validateLead(input: unknown, nowMs: number): Validated {
    ------------------------------------------------------------------------- */
 
 export function customFieldValues(lead: Lead, receivedAtIso: string): { key: string; fieldValue: string }[] {
-  const anyConsent = lead.smsNonMarketingConsent || lead.smsMarketingConsent
+  // Consent: exact value `yes`, only for a checked box (shared helper, lib/forms/form-rules.ts).
   const values: Record<(typeof GHL_CUSTOM_FIELD_KEYS)[number], string> = {
     preferred_contact_method: lead.contactMethod,
-    // The consent fields (flags, version, timestamp) are written only when at least one box was checked
-    // in this submission, so a later submission with no boxes never overwrites an earlier true or leaves
-    // a stale timestamp. Every note still records that submission's choices (see noteBody).
-    sms_nonmarketing_consent: anyConsent ? String(lead.smsNonMarketingConsent) : '',
-    sms_marketing_consent: anyConsent ? String(lead.smsMarketingConsent) : '',
-    sms_consent_version: anyConsent ? lead.smsConsentVersion : '',
-    // Server-side UTC time of receipt.
-    sms_consent_timestamp: anyConsent ? receivedAtIso : '',
+    ...consentFieldValues(lead.smsNonMarketingConsent, lead.smsMarketingConsent, lead.smsConsentVersion, receivedAtIso),
     market: lead.marketLabel,
     source_page: lead.sourcePage,
     service_requested: lead.serviceRequested,
     inquiry_message: lead.inquiryMessage,
     service_location: lead.serviceLocationValue,
+    preferred_appointment_window: lead.appointmentWindowLabel,
+    utm_source: lead.utmSource,
+    utm_medium: lead.utmMedium,
+    utm_campaign: lead.utmCampaign,
+    referrer: lead.referrer,
   }
   return GHL_CUSTOM_FIELD_KEYS.filter((k) => values[k] !== '' || ALWAYS_WRITTEN_KEYS.includes(k)).map((k) => ({
     key: k,
@@ -334,8 +355,8 @@ function noteBody(lead: Lead, receivedAtIso: string): string {
   // The consent record is always repeated here, because GHL silently ignores a custom
   // field that does not exist, so the field alone is not proof it was saved.
   lines.push(
-    `SMS non-marketing consent: ${lead.smsNonMarketingConsent}`,
-    `SMS marketing consent: ${lead.smsMarketingConsent}`,
+    `SMS non-marketing consent: ${lead.smsNonMarketingConsent ? 'yes' : 'no'}`,
+    `SMS marketing consent: ${lead.smsMarketingConsent ? 'yes' : 'no'}`,
     `SMS consent version: ${lead.smsConsentVersion}`,
     `Received (UTC): ${receivedAtIso}`,
   )
@@ -383,6 +404,8 @@ export interface HandlerDeps {
   limiter?: RateLimiter
   requestId?: () => string
   log?: (line: string) => void
+  /** Structured error lines (a lead that is missing a tag or note). Defaults to console.error. */
+  logError?: (line: string) => void
 }
 
 function reply(ok: boolean, status: number): Response {
@@ -426,6 +449,7 @@ export async function handleLead(request: Request, env: LeadEnv, deps: HandlerDe
   const nowMs = (deps.now ?? Date.now)()
   const id = (deps.requestId ?? (() => crypto.randomUUID()))()
   const log = deps.log ?? ((line: string) => console.log(line))
+  const logError = deps.logError ?? ((line: string) => console.error(line))
   const done = (ok: boolean, status: number, step: string): Response => {
     log(JSON.stringify({ requestId: id, step, status }))
     return reply(ok, status)
@@ -518,6 +542,8 @@ export async function handleLead(request: Request, env: LeadEnv, deps: HandlerDe
   }
   if (lead.lastName !== '') contact.lastName = lead.lastName
   if (lead.email !== '') contact.email = lead.email
+  // Standard postalCode, only for a validated ZIP.
+  if (lead.postalCode !== '') contact.postalCode = lead.postalCode
 
   let upsert = await call('/contacts/upsert', { ...contact, customFields: customFieldValues(lead, receivedAtIso) })
   log(JSON.stringify({ requestId: id, step: 'ghl-upsert', status: upsert.status }))
@@ -538,18 +564,57 @@ export async function handleLead(request: Request, env: LeadEnv, deps: HandlerDe
   // Order matters: the custom fields (upsert above) and the note are saved first, so the workflow
   // that starts when the market tag is added already sees this submission's data.
   const contactPath = `/contacts/${encodeURIComponent(contactId)}`
-  const note = await call(`${contactPath}/notes`, { body: noteBody(lead, receivedAtIso) })
+  const ok2xx = (status: number) => status >= 200 && status < 300
+  const isNewContact = (upsert.json as { new?: unknown } | undefined)?.new === true
+
+  // Note and tag calls are retried once. A failure after that is never silent: it is logged as a
+  // structured error line (request id, step, status, no personal data) that can be searched in the
+  // Pages Functions logs by `"level":"error"` or the `lead-incomplete` marker, and a note is left
+  // on the contact so a person opening it in GHL can see the tags are missing. The visitor still
+  // sees success because the contact and its custom fields were saved.
+  const withRetry = async (path: string, payload: unknown) => {
+    const first = await call(path, payload)
+    return ok2xx(first.status) ? first : call(path, payload)
+  }
+  const problems: string[] = []
+
+  const note = await withRetry(`${contactPath}/notes`, { body: noteBody(lead, receivedAtIso) })
   log(JSON.stringify({ requestId: id, step: 'ghl-note', status: note.status }))
+  if (!ok2xx(note.status)) {
+    problems.push('note')
+    logError(JSON.stringify({ level: 'error', marker: 'lead-incomplete', requestId: id, step: 'ghl-note-failed', status: note.status }))
+  }
 
   // A returning contact still has the market tag, and GHL fires "Tag added" only when a tag is
-  // newly added. Remove it first so every submission fires the workflow. A failed remove is
-  // logged and the add still runs. Only the market tag is removed (never website-lead or form-*).
+  // newly added. Remove it first so every submission fires the market notification workflow.
+  // A failed remove is logged and the add still runs. Only the market tag is removed (never
+  // website-lead or form-*), so `form-contact` is only ever ADDED: re-adding a tag the contact
+  // already has does not fire a tag-added trigger again, so a repeat inquiry never sends a second
+  // customer acknowledgement. That is intended.
   if (lead.marketKey !== 'none') {
     const removed = await call(`${contactPath}/tags`, { tags: [`market-${lead.marketKey}`] }, 'DELETE')
     log(JSON.stringify({ requestId: id, step: 'ghl-tag-remove', status: removed.status }))
   }
-  const tags = await call(`${contactPath}/tags`, { tags: leadTags(lead) })
+  let tags = await withRetry(`${contactPath}/tags`, { tags: leadTags(lead) })
   log(JSON.stringify({ requestId: id, step: 'ghl-tags', status: tags.status }))
+  if (!ok2xx(tags.status) && isNewContact) {
+    // Fallback for a brand-new contact only: it has no other tags, so the upsert `tags` field
+    // (which replaces tags) cannot remove anything.
+    const viaUpsert = await call('/contacts/upsert', { ...contact, tags: leadTags(lead) })
+    log(JSON.stringify({ requestId: id, step: 'ghl-tags-upsert-fallback', status: viaUpsert.status }))
+    if (ok2xx(viaUpsert.status)) tags = viaUpsert
+  }
+  if (!ok2xx(tags.status)) {
+    problems.push('tags')
+    logError(JSON.stringify({ level: 'error', marker: 'lead-incomplete', requestId: id, step: 'ghl-tags-failed', status: tags.status }))
+  }
 
-  return done(true, 200, 'ok')
+  if (problems.length > 0) {
+    const flag = await call(`${contactPath}/notes`, {
+      body: `ATTENTION: this website request is incomplete in GHL (${problems.join(' and ')} could not be saved after a retry). Expected tags: ${leadTags(lead).join(', ')}. Add them by hand so the notifications and acknowledgements run. Request id: ${id}`,
+    })
+    log(JSON.stringify({ requestId: id, step: 'ghl-incomplete-note', status: flag.status }))
+  }
+
+  return done(true, 200, problems.length > 0 ? 'ok-incomplete' : 'ok')
 }

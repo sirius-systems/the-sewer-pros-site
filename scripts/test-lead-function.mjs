@@ -38,6 +38,7 @@ const put = (rel, text) => {
 put('functions/api/lead.ts', fs.readFileSync(path.join(repo, 'functions/api/lead.ts'), 'utf8'))
 put('lib/forms/lead-server.ts', fs.readFileSync(path.join(repo, 'lib/forms/lead-server.ts'), 'utf8'))
 put('lib/forms/sms-consent.ts', fs.readFileSync(path.join(repo, 'lib/forms/sms-consent.ts'), 'utf8'))
+put('lib/forms/form-rules.ts', fs.readFileSync(path.join(repo, 'lib/forms/form-rules.ts'), 'utf8'))
 put('public/index.html', '<!doctype html><title>stub</title>')
 put('.dev.vars', `GHL_PRIVATE_INTEGRATION_TOKEN=${FAKE_TOKEN}\nGHL_LOCATION_ID=${FAKE_LOCATION}\nGHL_API_BASE=http://127.0.0.1:${MOCK_PORT}\nTURNSTILE_SECRET_KEY=${FAKE_TS_SECRET}\nTURNSTILE_VERIFY_URL=http://127.0.0.1:${MOCK_PORT}/turnstile/v0/siteverify\n`)
 
@@ -142,9 +143,9 @@ check('upsert sends no tags (tags are added separately) and no dnd settings', up
 check('custom field preferred_contact_method = Text', cf(up.body, 'preferred_contact_method') === 'Text')
 check('no box checked: no consent field, version or timestamp is sent (cannot overwrite an earlier true)', ['sms_nonmarketing_consent', 'sms_marketing_consent', 'sms_consent_version', 'sms_consent_timestamp'].every((k) => cf(up.body, k) === undefined))
 const nb0 = received.find((x) => x.url.endsWith('/notes'))?.body.body ?? ''
-check('no box checked: the note still records both choices as false, the version and the UTC time', nb0.includes('SMS non-marketing consent: false') && nb0.includes('SMS marketing consent: false') && nb0.includes('SMS consent version: sms-consent-v2') && /Received \(UTC\): \d{4}-\d\d-\d\dT/.test(nb0))
+check('no box checked: the note still records both choices as false, the version and the UTC time', nb0.includes('SMS non-marketing consent: no') && nb0.includes('SMS marketing consent: no') && nb0.includes('SMS consent version: sms-consent-v2') && /Received \(UTC\): \d{4}-\d\d-\d\dT/.test(nb0))
 check('market = St. Louis and source_page = /contact/', cf(up.body, 'market') === 'St. Louis' && cf(up.body, 'source_page') === '/contact/')
-const tags = received.find((x) => x.url === '/contacts/contact_abc123/tags')
+const tags = received.find((x) => x.url === '/contacts/contact_abc123/tags' && x.method === 'POST')
 check('tags: website-lead, form-contact, market-st-louis; no marketing tag', JSON.stringify(tags?.body.tags) === JSON.stringify(['website-lead', 'form-contact', 'market-st-louis']))
 const note = received.find((x) => x.url === '/contacts/contact_abc123/notes')
 check('note holds the additional information as plain text (no angle brackets)', typeof note?.body.body === 'string' && note.body.body.includes('Plain text note b bold /b') && !note.body.body.includes('<'))
@@ -152,11 +153,11 @@ check('note holds the additional information as plain text (no angle brackets)',
 reset()
 r = await post(lead({ smsNonMarketingConsent: true, smsMarketingConsent: true }))
 const u2 = upsert()
-check('both consents true are stored as "true" with a UTC timestamp', cf(u2.body, 'sms_nonmarketing_consent') === 'true' && cf(u2.body, 'sms_marketing_consent') === 'true' && /^\d{4}-\d\d-\d\dT.*Z$/.test(cf(u2.body, 'sms_consent_timestamp') ?? ''))
+check('both consents checked are stored as "yes" with a UTC timestamp', cf(u2.body, 'sms_nonmarketing_consent') === 'yes' && cf(u2.body, 'sms_marketing_consent') === 'yes' && /^\d{4}-\d\d-\d\dT.*Z$/.test(cf(u2.body, 'sms_consent_timestamp') ?? ''))
 reset()
 await post(lead({ smsMarketingConsent: true, contactMethod: 'call' }))
 const u3 = upsert()
-check('Call preference does not imply consent; only the checked box is true', cf(u3.body, 'sms_nonmarketing_consent') === 'false' && cf(u3.body, 'sms_marketing_consent') === 'true')
+check('Call preference does not imply consent; only the checked box is written (yes), the other is left out', cf(u3.body, 'sms_nonmarketing_consent') === undefined && cf(u3.body, 'sms_marketing_consent') === 'yes')
 reset()
 await post(lead({ marketId: '', sourcePath: '/about/', formType: 'general_service' }))
 const tg = received.find((x) => x.url.endsWith('/tags'))
@@ -255,7 +256,7 @@ r = await post(lead({ smsNonMarketingConsent: true }))
 const calls = received.filter((x) => x.url === '/contacts/upsert')
 check('missing custom fields in GHL: retried without them, still success', r.status === 200 && calls.length === 2 && !('customFields' in calls[1].body))
 const nb = received.find((x) => x.url.endsWith('/notes'))?.body.body ?? ''
-check('consent record is in the note (also when custom fields fail)', nb.includes('SMS non-marketing consent: true') && nb.includes('SMS consent version: sms-consent-v2'))
+check('consent record is in the note (also when custom fields fail)', nb.includes('SMS non-marketing consent: yes') && nb.includes('SMS consent version: sms-consent-v2'))
 
 reset()
 mode = 'server-error'

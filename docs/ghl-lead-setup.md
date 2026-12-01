@@ -45,15 +45,17 @@ Custom fields. Create these in GHL (Settings, Custom Fields) as **Single Line** 
 | Unique key | Value sent |
 |---|---|
 | `preferred_contact_method` | Call, Text or Email |
-| `sms_nonmarketing_consent` | `true` or `false`; sent only when at least one box was checked in that submission |
-| `sms_marketing_consent` | `true` or `false`; sent only when at least one box was checked in that submission |
-| `sms_consent_version` | for example `sms-consent-v2`; sent only when at least one box was checked |
-| `sms_consent_timestamp` | UTC ISO time of receipt, set by the server; sent only when at least one box was checked |
+| `sms_nonmarketing_consent` | exactly `yes`, written only when that box was checked in the submission; never `no`, `false` or empty. Unchecked means the field is left out of the request, so an earlier `yes` is never overwritten. |
+| `sms_marketing_consent` | same rule: `yes` only when checked |
+| `sms_consent_version` | for example `sms-consent-v2` (careers: `sms-consent-v2-applicant`); written only when at least one box was checked |
+| `sms_consent_timestamp` | UTC ISO 8601 time of receipt, set by the server; written only when at least one box was checked |
 | `market` | St. Louis, San Diego, Las Vegas, or none |
 | `source_page` | the page path, for example `/contact/` |
 | `service_requested` | the service or issue chosen, as its label (for example Sewer Camera Inspection), not its id |
 | `inquiry_message` | the visitor's message; written even when empty, so a repeat inquiry never shows the last message |
-| `service_location` | the city chosen on the survey form, or the property ZIP on the contact form (both when both exist); written even when empty |
+| `service_location` | readable: `ZIP 63101` for a ZIP, the city for a city, `City, ZIP 63101` for both; written even when empty (never a bare ZIP) |
+| `preferred_appointment_window` | contact form only, as a readable label (Earliest available, Weekday morning, Weekday afternoon, Flexible); written even when empty. **Create this Single Line field in GHL.** The labels live in `lib/forms/form-rules.ts` next to the form options. |
+| `utm_source`, `utm_medium`, `utm_campaign`, `referrer` | first-touch attribution captured in the browser session (`lib/forms/attribution.ts`); written only when present. Referrer is an external host and path only, with no query string. **Create these four Single Line fields in GHL** (GHL ignores a key that does not exist). Lead forms only, not careers. |
 
 These three exist so the GHL notification email can merge them (a note cannot be merged into an email). In the email use `{{contact.service_requested}}`, `{{contact.inquiry_message}}`, `{{contact.service_location}}`, `{{contact.market}}` and `{{contact.preferred_contact_method}}`. The fields and the note are saved before the market tag is added, so the workflow always sees this submission's data.
 
@@ -177,3 +179,13 @@ The careers form (`/careers/`) posts to a separate function, `POST /api/careers`
 
 * `sms-consent-v1` (2026-10-12): named the wrong sender. Retired; contacts captured under it keep this id.
 * `sms-consent-v2` (2026-11-22): names The Sewer Pros (DEC-161). Only the company name changed.
+
+
+## Form fixes, Dec 1, 2026 (consent gate, tags, names, careers consent)
+
+* **Consent gate.** The SMS acknowledgement workflow can test `sms_nonmarketing_consent` "is not empty" (or equals `yes`): the field exists only after a checked box. The same helper (`consentFieldValues` in `lib/forms/form-rules.ts`) is used by the lead and careers functions.
+* **Careers SMS consent.** The careers form now shows the same two optional, unchecked boxes. The marketing sentence is the v2 sentence. The non-marketing sentence is applicant-specific ("about my application"), version id `sms-consent-v2-applicant` (`SMS_CONSENT_APPLICANT` in `lib/forms/sms-consent.ts`). TCPA copy pending PENDING-019. Owner review of that sentence is required before merge. The careers notification can show `sms_nonmarketing_consent` and `sms_marketing_consent` (`yes` or empty), `sms_consent_version` and `sms_consent_timestamp`.
+* **Names.** One name box. The function splits on the first space into first and last name (one word stays the first name), so `{{contact.first_name}}` is the first name only.
+* **postalCode.** A valid ZIP is also sent to the standard postal code property.
+* **Acknowledgement trigger.** The acknowledgement workflows fire when `form-contact` is ADDED. The function only ever adds it (it removes and re-adds only the `market-*` tag, so the market notification fires every time). Re-adding a tag the contact already has does not fire a tag-added trigger, so a repeat inquiry from the same contact does not send a second acknowledgement. This is intended. Survey leads get `form-survey`, not `form-contact`, so they do not trigger the acknowledgements.
+* **Incomplete leads are detectable.** Note and tag calls are retried once. If a call still fails: a structured error line is logged with `"level":"error"`, `"marker":"lead-incomplete"`, the request id and step (`ghl-tags-failed` or `ghl-note-failed`), no personal data; the success log step becomes `ok-incomplete`; and an "ATTENTION" note is added to the contact listing the missing tags. For a brand-new contact whose tags failed, one fallback upsert with the tags is tried (safe because it has no other tags). The visitor still sees success because the contact was saved.

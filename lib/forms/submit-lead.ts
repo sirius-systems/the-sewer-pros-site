@@ -53,6 +53,11 @@ export interface LeadPayload {
   spRef: string
   /** Cloudflare Turnstile response token. Verified by the function and never stored. */
   turnstileToken: string
+  /** First-touch attribution (lib/forms/attribution.ts). Optional, short plain values only. */
+  utmSource?: string
+  utmMedium?: string
+  utmCampaign?: string
+  referrer?: string
   /** When the visitor first interacted with the form (ms since epoch). The server asks for a retry on a submit that is too fast. */
   formOpenedAt: number
 }

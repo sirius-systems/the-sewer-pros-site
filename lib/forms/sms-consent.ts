@@ -33,7 +33,26 @@ export const SMS_CONSENT_V2: SmsConsentCopy = {
     'By checking this box, I consent to receive marketing text messages from The Sewer Pros about special offers, discounts, and promotions. Message frequency may vary. Message and data rates may apply. Reply STOP to opt out. Reply HELP for help.',
 }
 
+/**
+ * Careers form variant (owner decision, DEC pending). The marketing sentence is v2 unchanged. The
+ * non-marketing sentence keeps the same legal structure but is about the applicant's own application
+ * instead of appointments and service updates. It has its own version id so a careers consent can
+ * always be told apart from a customer consent. FLAGGED FOR OWNER REVIEW BEFORE MERGE.
+ */
+// TCPA copy pending PENDING-019
+export const SMS_CONSENT_APPLICANT: SmsConsentCopy = {
+  version: 'sms-consent-v2-applicant',
+  date: '2026-12-01',
+  nonMarketing:
+    'By checking this box, I consent to receive non-marketing text messages from The Sewer Pros about my application. Message frequency may vary. Message and data rates may apply. Reply STOP to opt out. Reply HELP for help.',
+  marketing: SMS_CONSENT_V2.marketing,
+}
+
+/** Careers version ids the careers function accepts. */
+export const SMS_CONSENT_APPLICANT_VERSION_IDS: readonly string[] = [SMS_CONSENT_APPLICANT.version]
+
 /** The wording the forms show today. */
+// TCPA copy pending PENDING-019
 export const SMS_CONSENT = SMS_CONSENT_V2
 
 /**

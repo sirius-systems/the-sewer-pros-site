@@ -5,6 +5,7 @@ import { rootMetadata } from '@/lib/seo'
 import { SiteHeader } from '@/components/layout/SiteHeader'
 import { SiteFooter } from '@/components/layout/SiteFooter'
 import { Analytics } from '@/components/tracking'
+import { AttributionCapture } from '@/components/tracking/AttributionCapture'
 
 /**
  * Root layout.
@@ -89,6 +90,7 @@ export default function RootLayout({
           components/tracking (19 §106).
         */}
         <Analytics />
+        <AttributionCapture />
       </body>
     </html>
   )

@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import { SMS_CONSENT, SMS_LEGAL_LINKS } from '@/lib/forms/sms-consent'
+import { SMS_CONSENT, SMS_CONSENT_APPLICANT, SMS_LEGAL_LINKS } from '@/lib/forms/sms-consent'
 
 /**
  * The two SMS consent checkboxes shared by every lead form that collects a
@@ -16,14 +16,27 @@ import { SMS_CONSENT, SMS_LEGAL_LINKS } from '@/lib/forms/sms-consent'
  * The inputs are plain uncontrolled checkboxes named smsNonMarketingConsent
  * and smsMarketingConsent; a form reads them with FormData ("on" when checked).
  */
-const BOXES = [
-  { name: 'smsNonMarketingConsent', text: SMS_CONSENT.nonMarketing },
-  { name: 'smsMarketingConsent', text: SMS_CONSENT.marketing },
-] as const
+// TCPA copy pending PENDING-019
+const boxesFor = (copy: typeof SMS_CONSENT) =>
+  [
+    { name: 'smsNonMarketingConsent', text: copy.nonMarketing },
+    { name: 'smsMarketingConsent', text: copy.marketing },
+  ] as const
 
-export function SmsConsent({ idPrefix, className }: { idPrefix: string; className?: string }) {
+/** `applicant` (careers form) uses the applicant non-marketing sentence; everything else is shared. */
+export function SmsConsent({
+  idPrefix,
+  className,
+  audience = 'customer',
+}: {
+  idPrefix: string
+  className?: string
+  audience?: 'customer' | 'applicant'
+}) {
+  const copy = audience === 'applicant' ? SMS_CONSENT_APPLICANT : SMS_CONSENT
+  const BOXES = boxesFor(copy)
   return (
-    <div className={className} data-sms-consent-version={SMS_CONSENT.version}>
+    <div className={className} data-sms-consent-version={copy.version}>
       <div className="flex flex-col gap-2">
         {BOXES.map((box) => {
           const id = `${idPrefix}-${box.name}`
