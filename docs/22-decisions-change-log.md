@@ -3888,7 +3888,7 @@ Only genuinely material unresolved items should remain here.
 
 ## PENDING-001 — Production Canonical Host
 
-**Status:** RESOLVED by DEC-078 (2026-08-17): `https://www.thesewerpros.com`
+**Status:** RESOLVED by DEC-078 (2026-08-17), amended by DEC-163 (2026-11-23): `https://thesewerpros.com` (apex, no www)
 
 Determine final production canonical host format:
 

@@ -87,7 +87,7 @@ The timer starts at the **first interaction** with the form (pointer down, key p
 
 ### Cloudflare Turnstile
 
-Both lead forms (`ContactForm`, `SurveyLeadForm`) carry a Turnstile widget (`lib/forms/turnstile.ts`). The **site key** is public and is a constant in that file. The **secret key** is the server variable `TURNSTILE_SECRET_KEY` (see the table below), never in client code.
+Both lead forms (`ContactForm`, `SurveyLeadForm`) carry a Turnstile widget (`lib/forms/turnstile.ts`). The **site key** is public and comes from the build-time variable `NEXT_PUBLIC_TURNSTILE_SITE_KEY` (inlined into the static export, so changing it needs a rebuild; unset means no widget and the forms show the call-us notice). It must be created in the same Cloudflare account as the secret. The **secret key** is the server variable `TURNSTILE_SECRET_KEY` (see the table below), never in client code.
 
 * The Turnstile script is loaded on the visitor's first interaction with a form, not on page load. The widget is `interaction-only`, so it stays invisible unless Cloudflare asks for a challenge.
 * The token goes to the function as `turnstileToken`. After the honeypot and timer checks, the function posts the secret, the token and the visitor ip to Cloudflare's siteverify endpoint. A refused token returns 403 `{"ok":false}`, a missing token 403, a Cloudflare outage 502; nothing reaches GHL in any of these cases. The log records only `turnstile-failed`, `turnstile-missing` or `turnstile-error` and a status. The token is never stored or sent to GHL.

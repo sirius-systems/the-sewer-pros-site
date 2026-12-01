@@ -20,7 +20,7 @@
 * 197 of 198 approved pages `launch` and indexable; the contact confirmation page is deliberately noindex; none gated or deferred. The five Las Vegas pages were released from DEC-063 by DEC-080
 * Sitemap of 197 URLs, matching the indexable approved set; `robots.txt` allows all crawlers plus `OAI-SearchBot` and declares the sitemap
 * JSON-LD on all 197 indexable pages (single Organization entity, WebSite, breadcrumbs, and page-type schema); no per-location `LocalBusiness`
-* Production canonical host `https://www.thesewerpros.com` (DEC-078)
+* Production canonical host `https://thesewerpros.com`, apex with no www (DEC-163, amending DEC-078)
 * Brand colour and typography (DEC-096), six page-family design references, and a reusable template and section component library
 * Verified business facts for all three markets (DEC-070 to DEC-077, DEC-083, DEC-088)
 * Lead form component, GA4 loader, and typed analytics events with a PII guard

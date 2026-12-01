@@ -11,7 +11,11 @@
 
 import { useCallback, useEffect, useRef } from 'react'
 
-export const TURNSTILE_SITE_KEY = '0x4AAAAAAFVCzjAICkhy_GN8'
+/**
+ * Public by design; inlined at build time (output: 'export'). Unset or empty means no
+ * widget is rendered and the forms show their call-us notice instead of sending.
+ */
+const TURNSTILE_SITE_KEY = (process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY ?? '').trim()
 
 const SCRIPT_SRC = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'
 
@@ -75,6 +79,12 @@ export function useTurnstile(): TurnstileCheck {
   const start = useCallback(() => {
     if (started.current) return
     started.current = true
+    if (TURNSTILE_SITE_KEY === '') {
+      // Not configured: never load the script or draw a widget. read() reports failed, so a
+      // submit shows the call-us notice and nothing is sent.
+      failed.current = true
+      return
+    }
     loadScript()
       .then(() => {
         if (!container.current || !window.turnstile || widgetId.current !== undefined) return
