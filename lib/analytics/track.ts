@@ -11,30 +11,63 @@
  * CONVERSION INTEGRITY IS ENFORCED BY THE API SHAPE (19 §15, CLAUDE.md §59)
  * ---------------------------------------------------------------------------
  * "A successful lead-form submission should trigger only when the
- * submission has actually been accepted. Do not fire form_submit merely
- * because the submit button was clicked, validation began, the request
- * failed, or a loading state started."
+ * submission has actually been accepted. Do not fire the lead event
+ * merely because the submit button was clicked, validation began, the
+ * request failed, or a loading state started."
  *
- * A generic `track('form_submit')` makes that rule easy to break from a
- * click handler. So `form_submit` is not reachable that way — it is
- * emitted only by `trackFormSubmitted()`, which is named for the
- * outcome rather than the interaction and documented accordingly.
+ * A generic `track('generate_lead')` makes that rule easy to break from
+ * a click handler. So the lead events are emitted only by
+ * `trackLeadGenerated()` (customer forms) and `trackCareersApplication()`
+ * (careers), which are named for the outcome rather than the interaction
+ * and documented accordingly. `form_submit` is retired (2026-12-01).
  *
  * The same reasoning keeps `phone_lead` out of the vocabulary entirely
  * (19 §19, PENDING-009).
  */
 
-import type { AnalyticsContext, AnalyticsEvent, CtaLocation, FormType } from './events'
+import type {
+  AnalyticsContext,
+  AnalyticsEvent,
+  CtaLocation,
+  CustomerFormType,
+  ErrorType,
+  FormType,
+  LeadType,
+} from './events'
+import type { MarketId } from '@/types'
+import { isAnalyticsHost } from './host'
 import { scrubAndReport } from './pii'
 
 declare global {
   interface Window {
-    gtag?: (
-      command: 'event' | 'config' | 'js',
-      target: string,
-      params?: Record<string, unknown>,
-    ) => void
+    dataLayer?: unknown[]
+    gtag?: (...args: unknown[]) => void
   }
+}
+
+/**
+ * Defines `window.gtag` and queues the standard start-up commands (js, set, config) once.
+ *
+ * gtag.js reads the queue when it loads, so events sent before the library arrives are not lost.
+ * That matters for the first page_view: PageViewTracker fires on mount, before the afterInteractive
+ * script has loaded. Privacy posture (owner decision pending): Google Signals and ad personalization
+ * off, `send_page_view: false` because PageViewTracker sends page views itself.
+ */
+export function ensureGtag(id: string): void {
+  if (typeof window.gtag === 'function') return
+  window.dataLayer = window.dataLayer || []
+  window.gtag = function gtag() {
+    // gtag.js requires the `arguments` object itself, not an array.
+    // eslint-disable-next-line prefer-rest-params
+    window.dataLayer!.push(arguments)
+  }
+  window.gtag('js', new Date())
+  window.gtag('set', { allow_google_signals: false, allow_ad_personalization_signals: false })
+  window.gtag('config', id, {
+    send_page_view: false,
+    allow_google_signals: false,
+    allow_ad_personalization_signals: false,
+  })
 }
 
 /** The GA4 measurement id, or undefined when analytics is not configured. */
@@ -58,11 +91,13 @@ export function isAnalyticsEnabled(): boolean {
 export function track(event: AnalyticsEvent, context: AnalyticsContext = {}): void {
   if (typeof window === 'undefined') return
   if (!isAnalyticsEnabled()) return
+  // Production host only: a preview or local build never sends, whatever the build variable says.
+  if (!isAnalyticsHost(window.location.hostname)) return
 
   const params = scrubAndReport(event, context as Record<string, unknown>)
 
-  if (typeof window.gtag !== 'function') return
-  window.gtag('event', event, params)
+  ensureGtag(measurementId()!)
+  window.gtag!('event', event, params)
 }
 
 /* ==========================================================================
@@ -70,29 +105,42 @@ export function track(event: AnalyticsEvent, context: AnalyticsContext = {}): vo
    ========================================================================== */
 
 /**
- * A form submission that the server ACCEPTED.
+ * A customer lead: the form was ACCEPTED by the Pages Function (`generate_lead`).
  *
- * ⚠ Call this only after a successful response. Not on click, not on
- * validation, not on a pending request, and never in a `catch` or
- * `finally` block — 19 §15 and CLAUDE.md §59 treat all of those as
- * inflated conversions.
+ * ⚠ Call this only after the function returned success. Not on click, not on validation, not on
+ * a pending request, and never in a `catch` or `finally` block: 19 §15 and CLAUDE.md §59 treat all
+ * of those as inflated conversions. If you are unsure the submission succeeded, do not call this.
  *
- * If you are unsure whether the submission succeeded, that uncertainty
- * is the answer: do not call this.
+ * Customer forms only. A careers application has its own event and is never a lead. `lead_type`
+ * and `market_id` are required so the event is reportable. Callers guard against a second call for
+ * the same submission (a ref set on first send).
  */
-export function trackFormSubmitted(
-  formType: FormType,
-  context: Omit<AnalyticsContext, 'form_type'> = {},
+export function trackLeadGenerated(
+  formType: CustomerFormType,
+  context: Omit<AnalyticsContext, 'form_type' | 'lead_type' | 'market_id'> & {
+    lead_type: Exclude<LeadType, 'careers'>
+    market_id: MarketId
+  },
 ): void {
-  track('form_submit', { ...context, form_type: formType })
+  if ((formType as FormType) === 'careers') return
+  track('generate_lead', { ...context, form_type: formType })
 }
 
-/** A form that failed validation or was rejected (19 §17). */
+/**
+ * A careers application accepted by the function (`careers_application`). Never counts as a lead.
+ * Same rule as `trackLeadGenerated`: only after success.
+ */
+export function trackCareersApplication(context: { market_id: MarketId } & Omit<AnalyticsContext, 'form_type' | 'lead_type' | 'market_id'>): void {
+  track('careers_application', { ...context, form_type: 'careers', lead_type: 'careers' })
+}
+
+/** A form that failed validation or was rejected (19 §17). `error_type` is an enum, never message text. */
 export function trackFormError(
   formType: FormType,
-  context: Omit<AnalyticsContext, 'form_type'> = {},
+  errorType: ErrorType,
+  context: Omit<AnalyticsContext, 'form_type' | 'error_type'> = {},
 ): void {
-  track('form_error', { ...context, form_type: formType })
+  track('form_error', { ...context, form_type: formType, error_type: errorType })
 }
 
 /**
@@ -120,6 +168,14 @@ export function trackPhoneClick(
   context: Omit<AnalyticsContext, 'cta_location'> = {},
 ): void {
   track('phone_click', { ...context, cta_location: ctaLocation })
+}
+
+/** A click on a `mailto:` link. The address is never sent. */
+export function trackEmailClick(
+  ctaLocation: CtaLocation,
+  context: Omit<AnalyticsContext, 'cta_location'> = {},
+): void {
+  track('email_click', { ...context, cta_location: ctaLocation })
 }
 
 /** A click on a primary or secondary CTA (19 §31-33). */

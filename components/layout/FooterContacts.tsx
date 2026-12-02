@@ -2,6 +2,7 @@
 
 import { usePathname } from 'next/navigation'
 import { TrackedPhoneLink } from '@/components/tracking/TrackedPhoneLink'
+import { TrackedEmailLink } from '@/components/tracking/TrackedEmailLink'
 import { marketList, marketOperatingDetail, marketPathname } from '@/data/markets/markets'
 
 /**
@@ -63,9 +64,14 @@ export function FooterContacts() {
           >
             {contact.phone}
           </TrackedPhoneLink>
-          <a href={`mailto:${contact.email}`} className="hover:underline">
+          <TrackedEmailLink
+            email={contact.email}
+            ctaLocation="footer"
+            context={{ market_id: contact.marketId }}
+            className="hover:underline"
+          >
             {contact.email}
-          </a>
+          </TrackedEmailLink>
         </div>
       ))}
     </div>

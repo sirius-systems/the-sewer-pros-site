@@ -19,6 +19,7 @@ import { APPOINTMENT_WINDOWS, PHONE_ERROR, isValidPhone } from '@/lib/forms/form
 import { useTurnstile } from '@/lib/forms/turnstile'
 import { SMS_CONSENT_VERSION } from '@/lib/forms/sms-consent'
 import { SmsConsent } from './SmsConsent'
+import { TrackedPhoneLink } from '@/components/tracking'
 import type { MarketId, ServiceId } from '@/types'
 
 /**
@@ -293,6 +294,8 @@ export function ContactForm({
   // When the visitor first touched the form (not page load); the server asks for a retry on a submit
   // that comes faster than a person can type.
   const openedAt = useRef(0)
+  // One generate_lead per submission: a double click or re-render cannot send a second.
+  const leadSent = useRef(false)
   const { container: turnstileRef, start: startTurnstile, getToken: getTurnstileToken, reset: resetTurnstile } = useTurnstile()
   function markInteraction() {
     stampFirstInteraction(openedAt)
@@ -391,7 +394,7 @@ export function ContactForm({
     setErrors(next)
     if (Object.keys(next).length > 0) {
       void import('@/lib/analytics').then((m) =>
-        m.trackFormError(FORM_TYPE, market === '' ? {} : { market_id: market }),
+        m.trackFormError(FORM_TYPE, 'validation', market === '' ? {} : { market_id: market }),
       )
       const first = Object.keys(next)[0]
       document.getElementById(`${idPrefix}-${first}`)?.focus()
@@ -404,6 +407,7 @@ export function ContactForm({
     const check = await getTurnstileToken()
     if (check.token === '') {
       setPending(false)
+      if (!check.pending) void import('@/lib/analytics').then((m) => m.trackFormError(FORM_TYPE, 'turnstile', { market_id: market as MarketId }))
       setNotice(check.pending ? CHECK_PENDING_NOTICE : sendFailedNotice())
       return
     }
@@ -435,16 +439,23 @@ export function ContactForm({
 
     if (result.ok) {
       const found = ISSUES.find((i) => i.value === issue)
-      void import('@/lib/analytics').then((m) =>
-        m.trackFormSubmitted(FORM_TYPE, {
-          market_id: market as MarketId,
-          ...(found?.serviceId !== undefined && { service_id: found.serviceId }),
-        }),
-      )
+      if (!leadSent.current) {
+        leadSent.current = true
+        void import('@/lib/analytics').then((m) =>
+          m.trackLeadGenerated(FORM_TYPE, {
+            market_id: market as MarketId,
+            lead_type: m.deriveLeadType({ ...(found?.serviceId !== undefined && { serviceId: found.serviceId }), issue }),
+            ...(found?.serviceId !== undefined && { service_id: found.serviceId }),
+          }),
+        )
+      }
       router.push(`/contact/thank-you/?market=${market}`)
       return
     }
 
+    if (result.reason !== 'retry') {
+      void import('@/lib/analytics').then((m) => m.trackFormError(FORM_TYPE, result.reason === 'network' ? 'network' : 'rejected', { market_id: market as MarketId }))
+    }
     setNotice(result.reason === 'retry' ? RETRY_NOTICE : sendFailedNotice())
   }
 
@@ -554,12 +565,14 @@ export function ContactForm({
           {marketDetail !== undefined && (
             <p className="mt-2 text-caption text-muted-foreground">
               Prefer to talk it through? Call{' '}
-              <a
-                href={`tel:${marketDetail.phoneE164}`}
+              <TrackedPhoneLink
+                phoneE164={marketDetail.phoneE164}
+                ctaLocation="form_notice"
+                context={{ market_id: market as MarketId }}
                 className="font-medium text-accent-secondary underline underline-offset-4"
               >
                 {marketDetail.phone}
-              </a>
+              </TrackedPhoneLink>
               . {marketDetail.hours}.
             </p>
           )}

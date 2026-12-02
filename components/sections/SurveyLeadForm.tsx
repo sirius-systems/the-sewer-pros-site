@@ -122,6 +122,8 @@ export function SurveyLeadForm({
   const [notice, setNotice] = useState<string | undefined>()
   const [errors, setErrors] = useState<{ name?: string; phone?: string; email?: string }>({})
   const started = useRef(false)
+  // One generate_lead per submission.
+  const leadSent = useRef(false)
   const headingRef = useRef<HTMLHeadingElement>(null)
   // When the visitor first touched the form (not page load); the server asks for a retry on a submit
   // that comes faster than a person can type.
@@ -212,7 +214,7 @@ export function SurveyLeadForm({
     setErrors(next)
     if (Object.keys(next).length > 0) {
       void import('@/lib/analytics').then((m) =>
-        m.trackFormError(FORM_TYPE, { market_id: marketId }),
+        m.trackFormError(FORM_TYPE, 'validation', { market_id: marketId }),
       )
       document.getElementById(id(Object.keys(next)[0]!))?.focus()
       return
@@ -224,6 +226,7 @@ export function SurveyLeadForm({
     const check = await getTurnstileToken()
     if (check.token === '') {
       setPending(false)
+      if (!check.pending) void import('@/lib/analytics').then((m) => m.trackFormError(FORM_TYPE, 'turnstile', { market_id: marketId }))
       setNotice(check.pending ? CHECK_PENDING_NOTICE : sendFailedNotice())
       return
     }
@@ -257,17 +260,25 @@ export function SurveyLeadForm({
     setPending(false)
 
     if (result.ok) {
-      void import('@/lib/analytics').then((m) =>
-        m.trackFormSubmitted(FORM_TYPE, {
-          market_id: marketId,
-          ...(service !== '' && !unsure && { service_id: service }),
-          ...(analyticsLocationId !== undefined && { location_id: analyticsLocationId }),
-        }),
-      )
+      if (!leadSent.current) {
+        leadSent.current = true
+        const knownService = service !== '' && !unsure ? service : undefined
+        void import('@/lib/analytics').then((m) =>
+          m.trackLeadGenerated(FORM_TYPE, {
+            market_id: marketId,
+            lead_type: m.deriveLeadType({ ...(knownService !== undefined && { serviceId: knownService }) }),
+            ...(knownService !== undefined && { service_id: knownService }),
+            ...(analyticsLocationId !== undefined && { location_id: analyticsLocationId }),
+          }),
+        )
+      }
       router.push(`/contact/thank-you/?market=${marketId}`)
       return
     }
 
+    if (result.reason !== 'retry') {
+      void import('@/lib/analytics').then((m) => m.trackFormError(FORM_TYPE, result.reason === 'network' ? 'network' : 'rejected', { market_id: marketId }))
+    }
     setNotice(result.reason === 'retry' ? RETRY_NOTICE : sendFailedNotice())
   }
 

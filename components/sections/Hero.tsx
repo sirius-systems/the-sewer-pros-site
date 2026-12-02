@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
-import { Section, ButtonLink } from '@/components/ui'
+import { Section, ButtonLink, buttonClasses } from '@/components/ui'
+import { TrackedLink } from '@/components/tracking/TrackedLink'
 import { PRIMARY_CTA } from '@/components/layout/cta'
 import { cn } from '@/lib/utils/cn'
 
@@ -199,7 +200,9 @@ export function Hero({
         (hideAsideBelowLg && mobileContactAction !== undefined)) && (
         <div className="mt-8 flex flex-wrap items-center gap-3">
           {primaryAction !== null && (
-            <ButtonLink href={primaryAction.href}>{primaryAction.label}</ButtonLink>
+            <TrackedLink href={primaryAction.href} event="cta_click" ctaLocation="hero" className={buttonClasses('primary')}>
+              {primaryAction.label}
+            </TrackedLink>
           )}
           {secondaryAction !== undefined && (
             /*

@@ -50,7 +50,8 @@ export type AnalyticsEvent =
   | 'email_click'
   | 'form_view'
   | 'form_start'
-  | 'form_submit'
+  | 'generate_lead'
+  | 'careers_application'
   | 'form_error'
   | 'service_select'
   | 'market_select'
@@ -68,7 +69,14 @@ export type FormType =
   | 'careers'
 
 /** What kind of lead an event represents (19 §27). */
-export type LeadType = 'residential' | 'real_estate'
+/** Reporting set (owner decision 2026-12-01). No non-residential value exists (CLAUDE.md section 28). Real estate is cut by `audience_id`. */
+export type LeadType = 'general' | 'inspection' | 'pre_purchase' | 'careers'
+
+/** Why a form failed to send. An enum only, never message text. */
+export type ErrorType = 'validation' | 'rejected' | 'network' | 'turnstile'
+
+/** The customer lead forms. Careers is a different form and never produces `generate_lead`. */
+export type CustomerFormType = Exclude<FormType, 'careers'>
 
 /**
  * Where on the page an action was taken (19 §32).
@@ -84,6 +92,7 @@ export type CtaLocation =
   | 'final_cta'
   | 'footer'
   | 'mobile_bar'
+  | 'form_notice'
 
 /** Topic cluster (19 §30, §64). */
 export type ContentCluster =
@@ -114,6 +123,7 @@ export interface AnalyticsContext {
   audience_id?: string
   lead_type?: LeadType
   form_type?: FormType
+  error_type?: ErrorType
   cta_location?: CtaLocation
   content_cluster?: ContentCluster
   /** The page family a session originated on (19 §29). */
@@ -131,6 +141,7 @@ export const ALLOWED_PARAMETERS = [
   'audience_id',
   'lead_type',
   'form_type',
+  'error_type',
   'cta_location',
   'content_cluster',
   'landing_page_type',

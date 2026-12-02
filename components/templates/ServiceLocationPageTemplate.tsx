@@ -1,3 +1,4 @@
+import { TrackedEmailLink } from '@/components/tracking/TrackedEmailLink'
 import Image from 'next/image'
 import {
   Children,
@@ -549,12 +550,14 @@ export function ServiceLocationPageTemplate({
                 </dd>
                 <dt className="font-semibold">Email</dt>
                 <dd>
-                  <a
+                  <TrackedEmailLink
+                    email={detail.email}
+                    ctaLocation="section_cta"
+                    {...(page.marketId !== undefined && { context: { market_id: page.marketId } })}
                     className="underline underline-offset-4"
-                    href={`mailto:${detail.email}`}
                   >
                     {detail.email}
-                  </a>
+                  </TrackedEmailLink>
                 </dd>
                 <dt className="font-semibold">Hours</dt>
                 <dd>{detail.hours}</dd>

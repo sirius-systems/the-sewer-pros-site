@@ -6,6 +6,7 @@ import {
   type SectionSurface,
 } from "@/components/ui";
 import { PRIMARY_CTA } from "@/components/layout/cta";
+import { TrackedLink } from "@/components/tracking/TrackedLink";
 import { cn } from "@/lib/utils/cn";
 import type { CardImage } from "@/types";
 
@@ -301,13 +302,17 @@ export function CtaSection({
             legal rather than merely possible.
           */}
           {action !== null && (
-            <ButtonLink
+            <TrackedLink
               href={action.href}
-              variant={greenOnImage ? "primary" : onDark ? "secondary" : "primary"}
-              className={cn(greenOnImage && "ring-2 ring-white")}
+              event="cta_click"
+              ctaLocation="final_cta"
+              className={buttonClasses(
+                greenOnImage ? "primary" : onDark ? "secondary" : "primary",
+                cn(greenOnImage && "ring-2 ring-white"),
+              )}
             >
               {action.label}
-            </ButtonLink>
+            </TrackedLink>
           )}
 
           {phoneAsButton && phone !== undefined && (

@@ -2,6 +2,7 @@ import Image from 'next/image'
 import Link from 'next/link'
 import { Section, ButtonLink, buttonClasses } from '@/components/ui'
 import { TrackedPhoneLink } from '@/components/tracking/TrackedPhoneLink'
+import { TrackedEmailLink } from '@/components/tracking/TrackedEmailLink'
 import { marketList, marketOperatingDetail, marketPathname } from '@/data/markets/markets'
 import { marketImages } from '@/data/business/card-images'
 import type { MarketId, PageId } from '@/types'
@@ -282,12 +283,14 @@ export function MarketBusinessDetails({
                 <div>
                   <dt className="font-medium text-foreground">Email</dt>
                   <dd>
-                    <a
-                      href={`mailto:${d.email}`}
+                    <TrackedEmailLink
+                      email={d.email}
+                      ctaLocation="inline"
+                      context={{ market_id: market.id }}
                       className="break-all text-accent-secondary underline underline-offset-4 hover:text-foreground"
                     >
                       {d.email}
-                    </a>
+                    </TrackedEmailLink>
                   </dd>
                 </div>
                 <div>

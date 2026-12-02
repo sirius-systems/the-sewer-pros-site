@@ -11,6 +11,7 @@ import { useTurnstile } from '@/lib/forms/turnstile'
 import { PHONE_ERROR, isValidPhone } from '@/lib/forms/form-rules'
 import { SMS_CONSENT_APPLICANT } from '@/lib/forms/sms-consent'
 import { SmsConsent } from './SmsConsent'
+import { TrackedPhoneLink } from '@/components/tracking'
 import type { MarketId } from '@/types'
 
 /**
@@ -88,6 +89,8 @@ function FieldError({ id, message }: { id: string; message: string | undefined }
 export function CareersForm({ idPrefix = 'careers' }: { idPrefix?: string }) {
   const router = useRouter()
   const [market, setMarket] = useState<MarketId | ''>('')
+  // One careers_application per submission.
+  const applicationSent = useRef(false)
   const [errors, setErrors] = useState<Errors>({})
   const [started, setStarted] = useState(false)
   const [pending, setPending] = useState(false)
@@ -168,7 +171,7 @@ export function CareersForm({ idPrefix = 'careers' }: { idPrefix?: string }) {
 
     setErrors(next)
     if (Object.keys(next).length > 0) {
-      void import('@/lib/analytics').then((m) => m.trackFormError(FORM_TYPE, market === '' ? {} : { market_id: market }))
+      void import('@/lib/analytics').then((m) => m.trackFormError(FORM_TYPE, 'validation', market === '' ? {} : { market_id: market }))
       const first = Object.keys(next)[0]
       document.getElementById(id(first === 'contactMethod' ? 'contactMethod-call' : first))?.focus()
       return
@@ -179,6 +182,7 @@ export function CareersForm({ idPrefix = 'careers' }: { idPrefix?: string }) {
     const check = await getTurnstileToken()
     if (check.token === '') {
       setPending(false)
+      if (!check.pending) void import('@/lib/analytics').then((m) => m.trackFormError(FORM_TYPE, 'turnstile', { market_id: market as MarketId }))
       setNotice(check.pending ? CHECK_PENDING_NOTICE : failedNotice())
       return
     }
@@ -207,7 +211,12 @@ export function CareersForm({ idPrefix = 'careers' }: { idPrefix?: string }) {
     setPending(false)
 
     if (result.ok) {
-      void import('@/lib/analytics').then((m) => m.trackFormSubmitted(FORM_TYPE, { market_id: market as MarketId }))
+      // careers_application, never generate_lead: an applicant is not a customer lead. Once per submission,
+      // including the partial path (the application was saved, only the resume failed).
+      if (!applicationSent.current) {
+        applicationSent.current = true
+        void import('@/lib/analytics').then((m) => m.trackCareersApplication({ market_id: market as MarketId }))
+      }
       if (result.partial) {
         // Saved, but the resume was not attached. Stay on the page and say exactly that.
         setPartial(true)
@@ -215,6 +224,9 @@ export function CareersForm({ idPrefix = 'careers' }: { idPrefix?: string }) {
       }
       router.push(`/careers/thank-you/?market=${market}`)
       return
+    }
+    if (result.reason !== 'retry') {
+      void import('@/lib/analytics').then((m) => m.trackFormError(FORM_TYPE, result.reason === 'network' ? 'network' : 'rejected', { market_id: market as MarketId }))
     }
     setNotice(result.reason === 'retry' ? RETRY_NOTICE : failedNotice())
   }
@@ -365,9 +377,14 @@ export function CareersForm({ idPrefix = 'careers' }: { idPrefix?: string }) {
       {marketDetail !== undefined && (
         <p className="text-caption text-muted-foreground sm:col-span-2">
           Prefer to talk first? Call{' '}
-          <a href={`tel:${marketDetail.phoneE164}`} className="font-medium text-accent-secondary underline underline-offset-4">
+          <TrackedPhoneLink
+            phoneE164={marketDetail.phoneE164}
+            ctaLocation="form_notice"
+            context={{ market_id: market as MarketId }}
+            className="font-medium text-accent-secondary underline underline-offset-4"
+          >
             {marketDetail.phone}
-          </a>
+          </TrackedPhoneLink>
           .
         </p>
       )}

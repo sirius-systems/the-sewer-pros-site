@@ -3308,3 +3308,33 @@ Verified in code at commit `5b9586a`. No analytics data exists in this repositor
 * `lib/analytics/` provides typed events, contextual IDs, and a PII guard. Page-view and tracked phone-link components exist
 * `trackFormSubmitted()` is deliberately not called by the lead form, because submission is a stub (PENDING-018). No lead conversion event can fire until the endpoint exists
 * **Open:** set the measurement ID; decide call tracking (PENDING-009); wire form conversion after PENDING-018; configure Search Console and GA4 conversions after launch
+
+* **Superseded Dec 1, 2026 by section 167.** `trackFormSubmitted()` and `form_submit` no longer exist.
+
+---
+
+# 167. GA4 Implementation Decisions (December 1, 2026)
+
+Implemented on branch `feat/ga4-events`. Nothing has been created in Google Analytics, and no Measurement ID is set in the repository.
+
+* **Loading.** Direct gtag via `components/tracking/Analytics.tsx`; no GTM. The ID comes from `NEXT_PUBLIC_GA_MEASUREMENT_ID`, set in the Cloudflare Pages Production environment only. A runtime guard (`lib/analytics/host.ts`) loads and sends only when `window.location.hostname` equals the host of `NEXT_PUBLIC_SITE_URL`, so preview and local builds never send. `ensureGtag()` queues js, set and config so the first page_view is not lost while gtag.js downloads.
+* **Lead event.** The customer lead conversion is `generate_lead`, fired once per submission after the Pages Function returns success (`trackLeadGenerated`, guarded by a ref). Careers fires `careers_application` (`trackCareersApplication`) and never `generate_lead`. `form_submit` is retired from the vocabulary (supersedes section 14 for the lead event; section 12 already named `generate_lead`).
+* **Phone.** `phone_click` stays the call-intent event (sections 18 and 111), a deliberate deviation from the handoff name `click_to_call`. The 888 outbound-SMS number is not displayed or tracked. `phone_lead` stays out until call tracking exists (PENDING-009).
+* **lead_type.** `general`, `inspection`, `pre_purchase`, `careers`. There is no non-residential value (CLAUDE.md section 28). Derived from stable ids in `lib/analytics/lead-type.ts`; real estate is cut by `audience_id`. Supersedes the earlier set.
+* **Errors.** `form_error` carries `error_type` (`validation`, `rejected`, `network`, `turnstile`), an enum, never message text.
+* **Key events:** `generate_lead`, `phone_click`. Not key: `careers_application`, `email_click`, `cta_click`, `form_start`, `form_error`.
+* **Privacy posture (owner decision pending):** no consent banner and no Consent Mode scripts; `allow_google_signals` and `allow_ad_personalization_signals` are false; no Google Ads link. Revisit if ads are added.
+* **PII.** No ZIP, free text, query string, name, phone, email, address or `sp_ref` in any parameter. The guard now also refuses a ZIP-shaped value and any value containing `?` or `#`. GHL keeps UTM and referrer.
+* **GA4 admin (not done):** enhanced measurement off for scrolls, site search, video, form interactions and history-change page views; Signals off; retention 14 months; custom dimensions `market_id`, `service_id`, `lead_type`, `form_type`, `page_type`, `audience_id`, `cta_location` (and optionally `location_id`, `error_type`); key events as above.
+
+| Event | When | Key event | Params |
+|---|---|---|---|
+| page_view | load and route change | no | page_type, market_id, service_id, location_id, audience_id, content_cluster, landing_page_type, lead_type, page_path |
+| generate_lead | customer form accepted by the Pages Function | yes | form_type, lead_type, market_id, service_id?, location_id? |
+| careers_application | careers form accepted (including a partial resume failure) | no | form_type=careers, lead_type=careers, market_id |
+| phone_click | tel: link click | yes | cta_location, market_id? |
+| email_click | mailto: click | no | cta_location, market_id? |
+| cta_click | primary CTA click (hero, final CTA, mobile bar, a few hub links) | no | cta_location |
+| form_start | first interaction with a form | no | form_type, market_id? |
+| form_error | validation, turnstile, rejected or network failure | no | form_type, error_type, market_id? |
+| service_select / market_select / audience_select | routing card choice | no | existing context |

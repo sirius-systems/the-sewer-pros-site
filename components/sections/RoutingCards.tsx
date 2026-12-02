@@ -13,6 +13,7 @@ import { cn } from '@/lib/utils/cn'
 import { SectionHeading } from './SectionHeading'
 import { ApprovedInlineLink } from '@/components/links/ApprovedInlineLink'
 import { TrackedPhoneLink } from '@/components/tracking/TrackedPhoneLink'
+import { TrackedEmailLink } from '@/components/tracking/TrackedEmailLink'
 import { marketList, marketOperatingDetail } from '@/data/markets/markets'
 import {
   resolveApprovedLink,
@@ -598,8 +599,10 @@ export function RoutingCards({
                               {detail.phone}
                             </TrackedPhoneLink>
 
-                            <a
-                              href={`mailto:${detail.email}`}
+                            <TrackedEmailLink
+                              email={detail.email}
+                              ctaLocation="inline"
+                              context={{ market_id: market.id }}
                               className="inline-flex items-center gap-1.5 text-accent-secondary underline underline-offset-4 hover:text-foreground"
                             >
                               <MailIcon
@@ -607,7 +610,7 @@ export function RoutingCards({
                                 aria-hidden="true"
                               />
                               <span className="break-all">{detail.email}</span>
-                            </a>
+                            </TrackedEmailLink>
                           </div>
                         </li>
                       )

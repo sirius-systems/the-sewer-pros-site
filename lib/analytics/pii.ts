@@ -47,6 +47,12 @@ const EMAIL = /[\w.+-]+@[\w-]+\.[\w.]+/
  */
 const PHONE = /(?:\+?1[\s.-]?)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}/
 
+/** A US ZIP code (5 digits, optional +4) standing on its own. No legitimate identifier contains one. */
+const ZIP = /(?<![\w-])\d{5}(?:-\d{4})?(?![\w-])/
+
+/** A query string or fragment: nothing a parameter carries may include one. */
+const QUERY_OR_FRAGMENT = /[?#]/
+
 /** Matches a street address opener, e.g. "123 Main St". */
 const STREET_ADDRESS = /\b\d{1,6}\s+[A-Za-z][\w'.-]*(?:\s+[A-Za-z][\w'.-]*)*\s+(?:st|street|ave|avenue|rd|road|dr|drive|ln|lane|blvd|boulevard|ct|court|way|pl|place|ter|terrace|cir|circle|hwy|highway)\b/i
 
@@ -65,6 +71,8 @@ export type PiiReason =
   | 'phone'
   | 'street_address'
   | 'free_text'
+  | 'zip'
+  | 'query_string'
   | 'unknown_parameter'
 
 /** Returns why a value looks like PII, or undefined if it is clean. */
@@ -78,6 +86,8 @@ export function detectPii(key: string, value: unknown): PiiReason | undefined {
   if (EMAIL.test(value)) return 'email'
   if (PHONE.test(value)) return 'phone'
   if (STREET_ADDRESS.test(value)) return 'street_address'
+  if (ZIP.test(value)) return 'zip'
+  if (QUERY_OR_FRAGMENT.test(value)) return 'query_string'
   if (value.length > MAX_IDENTIFIER_LENGTH) return 'free_text'
 
   return undefined

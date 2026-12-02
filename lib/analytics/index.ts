@@ -14,9 +14,10 @@
  *    street address, or free text is dropped before transport
  *    (19 §104, CLAUDE.md §40).
  *
- * 2. `form_submit` means the submission was ACCEPTED. It is reachable
- *    only through `trackFormSubmitted()`, named for the outcome, so it
+ * 2. `generate_lead` means the submission was ACCEPTED. It is reachable
+ *    only through `trackLeadGenerated()`, named for the outcome, so it
  *    cannot be wired to a click handler by habit (19 §15, CLAUDE.md §59).
+ *    Careers has its own `careers_application` and is never a lead.
  *
  * 3. A phone click is intent, not a lead. `phone_lead` does not exist
  *    in the vocabulary and must not be added until call tracking does
@@ -28,6 +29,8 @@ export type {
   AnalyticsContext,
   FormType,
   LeadType,
+  ErrorType,
+  CustomerFormType,
   CtaLocation,
   ContentCluster,
 } from './events'
@@ -40,7 +43,10 @@ export {
   measurementId,
   isAnalyticsEnabled,
   track,
-  trackFormSubmitted,
+  ensureGtag,
+  trackLeadGenerated,
+  trackCareersApplication,
+  trackEmailClick,
   trackFormError,
   trackFormStart,
   trackPhoneClick,
@@ -49,3 +55,5 @@ export {
 } from './track'
 
 export { pageContext } from './context'
+export { deriveLeadType } from './lead-type'
+export { analyticsHostname, isAnalyticsHost } from './host'

@@ -17,6 +17,7 @@
 import type { MasterPageRecord } from '@/types'
 import { analyticsPageType } from '@/types'
 import type { AnalyticsContext, ContentCluster, LeadType } from './events'
+import { deriveLeadType } from './lead-type'
 
 /**
  * Content cluster for a page (19 §30, §64).
@@ -45,24 +46,14 @@ function contentCluster(page: MasterPageRecord): ContentCluster | undefined {
 }
 
 /**
- * Lead type for a page (19 §27).
- *
- * Audience pages in the real-estate cluster produce real-estate leads.
- * Everything else is residential, because The Sewer Pros does not offer
- * commercial services (owner decision, Oct 12, 2026).
+ * Lead type for a page (19 §27): general, inspection or pre_purchase, from the page's service and
+ * audience ids. Residential only: the owner removed the non-residential service line (Oct 12, 2026).
  */
 function leadType(page: MasterPageRecord): LeadType {
-  if (page.audienceId !== undefined) {
-    const realEstate = [
-      'aud-home-buyers',
-      'aud-home-sellers',
-      'aud-real-estate-agents',
-      'aud-home-inspectors',
-    ]
-    if (realEstate.includes(page.audienceId)) return 'real_estate'
-  }
-  if (page.serviceId === 'svc-pre-purchase-sewer-inspection') return 'real_estate'
-  return 'residential'
+  return deriveLeadType({
+    ...(page.serviceId !== undefined && { serviceId: page.serviceId }),
+    ...(page.audienceId !== undefined && { audienceId: page.audienceId }),
+  })
 }
 
 /**
